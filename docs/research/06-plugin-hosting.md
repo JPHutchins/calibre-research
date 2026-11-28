@@ -13,7 +13,7 @@
   - License rows marked **(nixpkgs)** come from nixpkgs `meta.license` at the pinned rev, not from an upstream LICENSE file.
   - Some Apple and man-page quotes came through a summarising fetcher. They are paraphrased below, not quoted.
 - **Plugin handling.** Plugin zips were downloaded into one empty directory each. They were inspected only by listing, `grep`, and `ast.parse` from scripts kept outside those directories.
-- **Local install.** A research agent installed a uv-managed CPython 3.14.8 and lxml 6.2.0 in the scratchpad to time startup. Those numbers are local, unpinned and indicative only (§7.3).
+- **Local install.** To time startup, a research agent made a scratchpad venv with lxml 6.2.0 from PyPI, on top of a uv-managed CPython 3.14.8 already on this machine. The venv has since been deleted. Those numbers are local, unpinned and indicative only (§7.3).
 
 ## Summary
 
@@ -28,6 +28,7 @@
   - In the top 50, **46 import calibre's GUI or Qt somewhere** (95% of downloads).
   - **35 are GUI or editor plugins** by type (44% of downloads).
   - **Only 9, worth 22% of downloads, are headless types whose hook path avoids Qt at import time.** KFX Output alone accounts for 11 of those points.
+  - **Far fewer fit the recommended tiers.** FileType + MetadataWriter serves only KePub Metadata Writer, **0.8%**. Adding MetadataReader and Source brings it to **5.7%**, and adding conversion to **20.0%** (§2.2).
   - Many plugins subclass calibre's built-in plugins, so a host has to ship calibre's real `calibre.customize.builtins` (198 modules), not shims.
 - **What ships** ([§3](#3-shipping-calibres-python)).
   - **Python version.** calibre 9.x needs CPython **3.14**, and its compiled extensions use the full, version-specific 3.14 ABI.
@@ -68,7 +69,7 @@ Every plugin derives from `Plugin` ([`customize/__init__.py` L41][c-plugin]). Wh
 | `Source` ([`metadata/sources/base.py` L186][c-source]) | `identify(log, result_queue, abort, title, authors, identifiers, …)` ([L545][c-source-identify]) and `download_cover(…)` ([L586][c-source-cover]). Network through `self.browser` ([L289][c-source-browser]) | the metadata download jobs | no (base). Cover processing goes through Qt (§3.2) | the results are written to the library | **partly**: it could fill in metadata before a send, but needs a UI to accept the results |
 | `InputFormatPlugin` / `OutputFormatPlugin` ([`conversion.py` L127][c-input], [L273][c-output]) | `convert(stream, options, file_ext, log, accelerators)` ([L197][c-input-convert]) and `convert(oeb_book, output, input_plugin, opts, log)` ([L318][c-output-convert]) | the conversion pipeline | no (base) | no | **only if calibre's conversion engine ships** (Q-C) |
 | `InputProfile` / `OutputProfile` ([`profiles.py` L40][c-inprof], [L238][c-outprof]) | data only | conversion | no | no | only with conversion |
-| `DevicePlugin` ([`devices/interface.py` L40][c-devplugin]) | 58 methods, e.g. `open` ([L295][c-dev-open]) and `upload_books` ([L426][c-dev-upload]) | calibre's device thread | no (base) | no | **no.** calibre-files *is* the server side of the wireless protocol; USB device drivers are out of scope |
+| `DevicePlugin` ([`devices/interface.py` L40][c-devplugin]) | 47 methods of its own, e.g. `open` ([L295][c-dev-open]) and `upload_books` ([L426][c-dev-upload]) | calibre's device thread | no (base) | no | **no.** calibre-files *is* the server side of the wireless protocol; USB device drivers are out of scope |
 | `CatalogPlugin` ([L535][c-catalog]) | `run(path_to_output, opts, db, ids, notification)` ([L637][c-catalog-run]) | catalog generation | no | **yes** | no |
 | `InterfaceActionBase` ([L659–L683][c-iaction]) | `load_actual_plugin(gui)` builds a `QObject` action ([`gui2/actions/__init__.py` L86][c-iaction-qobject]) | the main window | **yes** | usually | no |
 | `PreferencesPlugin` ([L686][c-prefs]) | `create_widget(parent)` | Preferences dialog | **yes** | – | no |
@@ -111,6 +112,18 @@ Every plugin derives from `Plugin` ([`customize/__init__.py` L41][c-plugin]). Wh
 | Python-2-only (ANOBII, Read MP3 AudioBook metadata) | 2 | 1.7% |
 
 **The nine:** KFX Output, KePub Output, Kindle hi-res covers, KoboTouchExtended, Amazon.com Multiple Countries, KePub Input, KePub Metadata Reader, KePub Metadata Writer and Douban Books.
+
+**Share of the top 50's downloads by tier (§10 Q-C):**
+
+| Tier | Plugins from the nine | Share |
+|---|---|---|
+| (1) FileType + MetadataWriter | KePub Metadata Writer (2,855) | 0.8% |
+| (2) + MetadataReader, Source | + KePub Metadata Reader (3,083), Kindle hi-res covers (6,385), Amazon.com Multiple Countries (5,129), Douban Books (2,404) | 5.7% |
+| (3) + conversion | + KFX Output (39,484), KePub Output (6,975), KePub Input (3,066) | 20.0% |
+| never | KoboTouchExtended (6,215): a device driver, which doesn't fit (§1) | – |
+
+- **KFX Output's metadata writer can't count toward tier (1) as it stands.** Its zip's loaded class is the `OutputFormatPlugin`. It registers its `MetadataWriterPlugin` through calibre's private `customize.ui._initialized_plugins`.
+- **KFX Input is the only top-50 plugin with a `FileTypePlugin` class, and its hook path needs Qt.**
 
 How "free of Qt at import time" was checked:
 1. A module-level import closure ran from each plugin's hook module, through the plugin's own modules and on into calibre's `src/` at v9.6.0.
@@ -160,15 +173,16 @@ The calibre module counts are static, module-level lower bounds over calibre's `
 [`setup/extensions.json`][c-extjson] lists 37 extensions, 31 of them on Linux. Only four link Qt: `imageops`, `pictureflow`, `progress_indicator` and `rcc_backend`. The rest are plain C or C++ against libpython 3.14:
 - `speedup`, `icu`, `matcher`, `sqlite_extension`, `html_as_json`, `fast_html_entities`, `fast_css_transform`, `tokenizer`, `translator`, `unicode_names`;
 - the format decoders `lzx`, `msdes`, `cPalmdoc`, `bzzdec`;
-- `podofo`, `uchardet`, `hunspell`, `hyphen`, `freetype`, `certgen`, `ffmpeg`, `piper`, `libusb`, `libmtp`.
+- `podofo`, `uchardet`, `hunspell`, `hyphen`, `freetype`, `certgen`, `ffmpeg`, `piper`, `libusb`, `libmtp`;
+- `sqlite_custom`, plus the editor-only `html_syntax_highlighter` and `_patiencediff_c`.
 
 **Qt reaches non-GUI code through images.**
 - `calibre/utils/img.py` imports `QImage` and friends at module level ([L14][c-img-14]), and uses `imageops`, which links QtWidgets.
 - Of the `.py` files outside `gui2/`, 25 import `qt.core` at top level and 47 import it somewhere. The 25 include cover rendering, PDF output, rasterising, the scrapers and `devices/kobo/kobotouch_config.py`.
-- A Qt-free tier fails on those paths. calibre ships a headless Qt platform plugin, `libheadless` ([`setup/build.py` L623–L636][c-build-headless]), so a QtCore + QtGui tier can run without a display (inference).
+- A Qt-free tier fails on those paths. calibre ships a headless Qt platform plugin, `libheadless`, but builds it only for Linux and macOS: "Don't have headless operation on these platforms" on Windows ([`setup/build.py` L623–L626][c-build-headless]). So a QtCore + QtGui tier can run without a display there (inference). How it would do so on Windows is UNVERIFIED.
 
 **ABI.**
-- calibre requires `>=3.14` ([`pyproject.toml` L5][c-pyproject-5]) and bundles CPython 3.14.2 ([`bypy/sources.json` L196][c-sources-196]). nixpkgs builds it with 3.14.10 ([nixpkgs `package.nix` L43][n-cal-43]).
+- calibre requires `>=3.14` ([`pyproject.toml` L5][c-pyproject-5]) and bundles CPython 3.14.2 ([`bypy/sources.json` L196][c-sources-196]). nixpkgs builds it with `python314Packages` ([`package.nix` L43][n-cal-43]), which is 3.14.10 ([`python/default.nix` L19–L27][n-py314]).
 - No calibre source defines `Py_LIMITED_API`, so every extension is tied to CPython 3.14. A 3.15 interpreter means rebuilding all of them.
 - calibre builds them with MSVC on Windows ([`setup/build_environment.py` L42–L43][c-vcvars]).
 
@@ -192,7 +206,7 @@ Compatibility is judged against the FSF license list ([fsf]).
 |---|---|---|---|
 | calibre | 9.6.0 | GPL-3.0-only ([`pyproject.toml` L6][c-pyproject-6]). nixpkgs says `gpl3Plus` ([L336][n-cal-336]), which is wrong | – |
 | CPython | 3.14 | PSF stack | `#Python` |
-| python-build-standalone parts ([PBS running.md L352–L371][pbs-licenses]) | 20261124 | OpenSSL Apache-2.0, SQLite public domain, libffi/expat MIT, xz 0BSD, zlib, mpdecimal BSD-2, libedit BSD-3, ncurses X11, Berkeley DB 6.0.19 Sleepycat. bzip2 and Tcl/Tk are not on the FSF list (UNVERIFIED). PBS builds against libedit, not readline, and disables `_gdbm` | `#apache2`, `#PublicDomain`, `#Expat`, `#Zero-BSD`, `#ZLib`, `#FreeBSD`, `#ModifiedBSD`, `#X11License`, `#BerkeleyDB` |
+| python-build-standalone parts ([`pythonbuild/downloads.json`][pbs-downloads]; libedit and `_gdbm`: [running.md L352–L371][pbs-licenses]) | 20261124 | OpenSSL Apache-2.0, SQLite public domain, libffi/expat MIT, xz 0BSD, zlib, mpdecimal BSD-2, libedit BSD-3, ncurses X11, Berkeley DB 6.0.19 Sleepycat. bzip2 and Tcl/Tk are not on the FSF list (UNVERIFIED). PBS builds against libedit, not readline, and disables `_gdbm` | `#apache2`, `#PublicDomain`, `#Expat`, `#Zero-BSD`, `#ZLib`, `#FreeBSD`, `#ModifiedBSD`, `#X11License`, `#BerkeleyDB` |
 | lxml | 6.0.2 | BSD-3 ([`LICENSE.txt`][u-lxml]) | `#ModifiedBSD` |
 | libxml2 / libxslt | 2.15.1 / 1.1.45 | MIT-style ([libxml2 `Copyright`][u-libxml2], [libxslt `Copyright`][u-libxslt]) | `#Expat` |
 | html5-parser | 0.4.12 | Apache-2.0 ([`LICENSE`][u-html5parser]) | `#apache2` |
@@ -229,10 +243,10 @@ For scale, a python-build-standalone 3.14.10 `install_only_stripped` download is
 
 ### 4.1 The zip loader
 
-- **The finder.** `customize/zipplugin.py` installs a `sys.meta_path` finder for the `calibre_plugins.*` namespace ([L261–L304, L411][c-zip-findspec]).
-- **The import name.** A zip names its import name with an empty file `plugin-import-name-<name>.txt`, which must match `[a-zA-Z][_0-9a-zA-Z]*` ([L348–L366][c-zip-locate]). Without one, the plugin gets a `dummyN` name.
+- **The finder.** `customize/zipplugin.py` installs a `sys.meta_path` finder for the `calibre_plugins.*` namespace ([L261–L304][c-zip-findspec], [L411][c-zip-metapath]).
+- **The import name.** A zip names its import name with a file `plugin-import-name-<name>.txt`. The name must start with a letter: the check is `re.match` of `[a-zA-Z][_0-9a-zA-Z]*`, anchored only at the start ([L266][c-zip-pat], [L348–L366][c-zip-locate]). The manual says the file should be empty, but the loader doesn't check. Without one, the plugin gets a `dummyN` name.
 - **Loading imports the package.**
-  - `load()` imports `calibre_plugins.<name>` and takes the first `Plugin` subclass it finds ([L306–L329][c-zip-load]).
+  - `load()` imports `calibre_plugins.<name>` and collects the `Plugin` subclasses in it. If there are several, it takes the one whose module is shallowest ([L306–L329][c-zip-load]).
   - It rejects plugins whose `minimum_calibre_version` is newer than the running calibre ([L333][c-zip-minver]), or whose `supported_platforms` don't include this platform ([L338][c-zip-platform]).
   - **So a host has to report a real calibre version, and loading runs the plugin's top-level code.**
 - **Injected names.** Each plugin module gets `get_resources`, `get_icons` and `load_translations` injected ([L216–L219][c-zip-exec]). `get_icons` imports `QIcon` lazily ([L62][c-zip-qicon]).
@@ -274,12 +288,12 @@ calibre shows the same question dialog from both GUI install paths, the Preferen
   - A shared libpython is the normal case: ship it, and set the library path ([building-and-distribution.md L329–L347][pyo3-embed]).
   - Static embedding has no first-class support and is "almost never done" on Windows (L357–L366).
   - From 0.29, Windows builds need no import library ([migration.md L187–L195][pyo3-rawdylib]).
-- **Cross builds.** The build reads `PYO3_CONFIG_FILE`, which must be an absolute path, or the `PYO3_CROSS_*` variables ([building-and-distribution.md L84, L403–L416][pyo3-cross]).
+- **Cross builds.** The build reads `PYO3_CONFIG_FILE`, which must be an absolute path, or the `PYO3_CROSS_*` variables ([`impl_.rs` L654–L661][pyo3-cfgabs], [building-and-distribution.md L84][pyo3-cfgfile], [L403–L416][pyo3-cross]).
 - **No sub-interpreters.** pyo3 doesn't support them: issues [#576][pyo3-576] and [#3451][pyo3-3451] are open. They wouldn't help anyway: CPython says the insulation between them "isn't perfect" ([`init.rst` L1998–L2007][cpy-subinterp]).
 
 ### 5.2 python-build-standalone (PBS)
 
-- **What it is.** "Self-contained, portable … can be installed into any path", for Linux, macOS and Windows ([README L7–L24][pbs-readme]). Its own tooling is MPL-2.0.
+- **What it is.** "Self-contained, portable … can be installed into any path", for Linux, macOS and Windows ([README L7–L24][pbs-readme]). Its own tooling is MPL-2.0 ([LICENSE][pbs-license]).
 - **Windows builds are MSVC only** ([running.md L60–L180][pbs-targets]).
 - **Fully static musl builds can't load C extensions** ([L322–L327][pbs-musl]), which rules out lxml and calibre's extensions there. Dynamically linked musl builds need musl on the host.
 - **Licensing.** The component licenses are in §3.3. PBS avoids readline and GDBM to stay clear of the GPL ([running.md L352–L371][pbs-licenses]). That doesn't matter for a GPL-3.0 bundle (inference).
@@ -296,15 +310,18 @@ calibre shows the same question dialog from both GUI install paths, the Preferen
 
 - **GIL rules.** Only the thread holding the GIL may touch Python objects. Threads Python didn't create must register a thread state ([`init.rst` L946–L951, L1037–L1064][cpy-gil]).
 - **Signals.** Python signal handlers run only on the main thread, and "a long-running calculation implemented purely in C … may run uninterrupted for an arbitrary amount of time" ([`signal.rst` L36–L69][cpy-signal]).
-- **No safe kill.** `PyThreadState_SetAsyncExc` needs a C extension to call it ([`init.rst` L1666–L1675][cpy-asyncexc]). Like signals, it is checked between bytecodes (inference). **An in-process plugin call can't be stopped from outside.**
+- **No safe kill.**
+  - `PyThreadState_SetAsyncExc` must be called from C ([`init.rst` L1666–L1675][cpy-asyncexc]). A Rust host could call it through `pyo3::ffi` (inference).
+  - Like signals, it is checked between bytecodes (inference). It can interrupt pure-Python plugin code, but a plugin can catch it.
+  - **A long C call (lxml, regex) or a blocked system call can't be stopped from outside.**
 - **`blocking::unblock`.**
-  - It runs a closure on a pool of up to 500 threads ([`blocking` `lib.rs` L11–L17, L393–L422][blocking]).
+  - It runs a closure on a pool of up to 500 threads ([`blocking` `lib.rs` L11–L17][blocking-max], [L393–L422][blocking]).
   - Dropping the returned task doesn't stop a closure that has already started (inference). A timeout frees the executor, not the pool thread or the GIL.
   - Each call may land on a different thread, so a plugin's thread-local state doesn't persist between calls.
 - **What each option means for D-17** (inference):
   - **In-process.** A dedicated interpreter thread fed by a channel keeps one thread identity and keeps Python off the executor. It is a long-lived thread, not D-17's "awaited one-shot offload", so it needs June's ruling.
   - **Subprocess.** There's no Python in calibre-files' process.
-    - `async-process` reaps children with a driver future that can run on the `LocalExecutor` itself. Otherwise it lazily spawns a background thread named "async-process" ([`async-process` `lib.rs` L7–L13, L684–L691][asyncproc]).
+    - `async-process` reaps children with a driver future that can run on the `LocalExecutor` itself. Otherwise it lazily spawns a background thread named "async-process" ([`async-process` `lib.rs` L7–L13][asyncproc-thread], [L684–L691][asyncproc]).
     - On Windows, child stdio goes through `blocking::Unblock` ([L176–L181][asyncproc-unblock]), which holds a pool thread for each open pipe.
     - A localhost socket served by `async-io` would avoid that (inference, UNVERIFIED on Windows).
 
@@ -312,7 +329,7 @@ calibre shows the same question dialog from both GUI install paths, the Preferen
 
 | | Standard location | calibre ([`constants.py` L376–L405][c-configdir]) |
 |---|---|---|
-| Windows | `FOLDERID_RoamingAppData` = `%APPDATA%` and `FOLDERID_LocalAppData` = `%LOCALAPPDATA%` ([KNOWNFOLDERID][ms-knownfolder]). The CSIDL docs describe `CSIDL_APPDATA` as "a common repository for application-specific data" and `CSIDL_LOCAL_APPDATA` as being "for local (nonroaming) applications" ([CSIDL][ms-csidl]) | `%APPDATA%\calibre`, cache in `%LOCALAPPDATA%\calibre-cache` |
+| Windows | `FOLDERID_RoamingAppData` = `%APPDATA%` and `FOLDERID_LocalAppData` = `%LOCALAPPDATA%` ([KNOWNFOLDERID][ms-knownfolder]). The CSIDL docs describe `CSIDL_APPDATA` as "a common repository for application-specific data" and `CSIDL_LOCAL_APPDATA` as being "for local (nonroaming) applications" ([CSIDL][ms-csidl]) | `%APPDATA%\calibre`, cache in `%LOCALAPPDATA%\calibre-cache` ([L127–L149][c-cachedir]) |
 | macOS | `~/Library/Application Support/<bundle id>` for app data. Apple says apps should not create files in `Preferences` themselves, only through `NSUserDefaults` ([File System Programming Guide][apple-fspg], archived, updated 2018-04-09) | `~/Library/Preferences/calibre`, against that guidance |
 | Linux | `$XDG_CONFIG_HOME` (`~/.config`), `$XDG_DATA_HOME` (`~/.local/share`), `$XDG_STATE_HOME`, `$XDG_CACHE_HOME` ([XDG Base Directory 0.8][xdg]) | `$XDG_CONFIG_HOME/calibre` |
 
@@ -330,7 +347,7 @@ calibre shows the same question dialog from both GUI install paths, the Preferen
 | | In-process (pyo3) | Subprocess host |
 |---|---|---|
 | A crash in a C extension | takes down calibre-files (inference) | kills only the host. calibre-files reports a typed error |
-| Time limits | none can be enforced (§5.4) | kill on deadline: `SIGKILL`, `TerminateJobObject` / `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ([Job Objects][ms-jobs]) |
+| Time limits | only pure-Python code can be interrupted, through an async exception; long C calls can't be (§5.4) | kill on deadline: `SIGKILL`, `TerminateJobObject` / `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ([Job Objects][ms-jobs]) |
 | Memory limits | none per plugin | Windows job `ProcessMemoryLimit` ([JOBOBJECT_EXTENDED_LIMIT_INFORMATION][ms-joblimit]). Linux `RLIMIT_AS` ([setrlimit(2)][man-setrlimit]). macOS enforcement of `RLIMIT_AS` is UNVERIFIED |
 | Startup | once per process | once per host start. Kept warm across a send (§7.3) |
 | D-17 fit | needs a long-lived interpreter thread (June's ruling) | no Python thread. Reaper on the executor. Windows pipes need pool threads, or a socket instead (§5.4) |
@@ -369,7 +386,7 @@ Inference, a proposal:
 | Role | Plugin and pin | License | Headless hook | Offline test |
 |---|---|---|---|---|
 | FileType | intellireading "metaguide" FileType, [`hugobatista/intellireading-calibre-plugins@1b74725`][fx-metaguide], `metaguide_filetypeplugin/` | GPL-3.0 ([LICENSE][fx-metaguide-lic]; `__license__ = "GPL v3"`) | yes: no gui2/Qt in its module-level closure. Needs `regex` (license unclear, §3.3), lxml and `JSONConfig` | EPUB → EPUB. Its preferences default to off, so the test sets them or calls `run()` directly |
-| FileType smoke | calibre manual's `HelloWorld` ([`helloworld/__init__.py`][fx-hello]) | GPL v3 ([L5][fx-hello]) | yes | sets the publisher to "Hello World". A manual example, not a distributed plugin |
+| FileType smoke | calibre manual's `HelloWorld` ([`helloworld/__init__.py`][fx-hello]) | GPL v3 ([L5][fx-hello]) | yes, but it sets only `on_postprocess`, so calibre's import dispatch never runs it | sets the publisher to "Hello World". The test calls `run()` directly. A manual example, not a distributed plugin |
 | MetadataSource | `NewDoubanBooks`, [`fugary/calibre-douban@deea474`][fx-douban] | Apache-2.0 ([LICENSE][fx-douban-lic]), compatible ([fsf] `#apache2`) | yes: no gui2/Qt anywhere | `identify` needs the network. `DoubanBookHtmlParser.parse_book(url, html)` parses saved HTML offline |
 | MetadataSource, index-listed | Kindle hi-res covers, [`lbschenkel/calibre-amazon-hires-covers@0817db2`][fx-hires] | GPL-3.0 ([LICENSE.md][fx-hires-lic]) | yes. Imports `six` | cover-only, and fetching and parsing are interleaved, so a test needs a stub `browser()` |
 
@@ -410,7 +427,7 @@ Inference, a proposal:
 The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
 
 **Why not in-process:**
-- No time limit can be enforced.
+- No time limit can be enforced on C-level work.
 - A crash takes down the app.
 - It needs a long-lived Python thread against D-17.
 - It couples the Rust build to an MSVC libpython on Windows.
@@ -428,7 +445,7 @@ The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
   - (3) + conversion, which in effect ships calibre's conversion engine;
   - (4) + QtCore/QtGui for covers and JXR, about 910 MiB.
 
-  The trade-off is install size against how many plugins work. Only 9 of the top 50 are headless and free of Qt at import time; each tier serves the ones of its types (§2.2).
+  The trade-off is install size against how many plugins work. As shares of the top 50's downloads: (1) 0.8%, (2) 5.7%, (3) 20.0%. For (4), which Qt-needing plugins would work wasn't measured (§2.2).
 - **Q-D. Disclaimer:** when does it appear?
   - At install, before any plugin code runs, like calibre;
   - at first load of a plugin from a path (D-13's CLI or menu route);
@@ -519,7 +536,7 @@ The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
 [c-install-30]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/setup/install.py#L30-L31
 [c-extjson]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/setup/extensions.json
 [c-img-14]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/utils/img.py#L14
-[c-build-headless]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/setup/build.py#L623-L636
+[c-build-headless]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/setup/build.py#L623-L626
 [c-sources-196]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/bypy/sources.json#L196
 [c-sources-101]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/bypy/sources.json#L101
 [c-sources-qt]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/bypy/sources.json#L545-L628
@@ -613,3 +630,13 @@ The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
 [fx-douban-lic]: https://github.com/fugary/calibre-douban/blob/deea4743d177e8439103bece4cf8faa4ab4e0f4a/LICENSE
 [fx-hires]: https://github.com/lbschenkel/calibre-amazon-hires-covers/tree/0817db20922ecc9ceba781e13dc06aa1906b9b72
 [fx-hires-lic]: https://github.com/lbschenkel/calibre-amazon-hires-covers/blob/0817db20922ecc9ceba781e13dc06aa1906b9b72/LICENSE.md
+[c-zip-metapath]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/customize/zipplugin.py#L411
+[c-zip-pat]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/customize/zipplugin.py#L266
+[c-cachedir]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/constants.py#L127-L149
+[n-py314]: https://github.com/NixOS/nixpkgs/blob/f4a03c008967841f2a0b3cb7c436fc6fc31671f6/pkgs/development/interpreters/python/default.nix#L19-L27
+[pyo3-cfgabs]: https://github.com/PyO3/pyo3/blob/f168538672f2c32e32f7c1b702a502ee92de1edf/pyo3-build-config/src/impl_.rs#L654-L661
+[pyo3-cfgfile]: https://github.com/PyO3/pyo3/blob/f168538672f2c32e32f7c1b702a502ee92de1edf/guide/src/building-and-distribution.md#L84
+[pbs-license]: https://github.com/astral-sh/python-build-standalone/blob/48d61fcd7d85d7013b95576f62f779008c316a63/LICENSE
+[pbs-downloads]: https://github.com/astral-sh/python-build-standalone/blob/48d61fcd7d85d7013b95576f62f779008c316a63/pythonbuild/downloads.json
+[blocking-max]: https://github.com/smol-rs/blocking/blob/e29a5e6979f56c7537b04ab17ca7bdceee66ef5f/src/lib.rs#L11-L17
+[asyncproc-thread]: https://github.com/smol-rs/async-process/blob/81112a911898d607d176d37b85f56a1da0061455/src/lib.rs#L7-L13
