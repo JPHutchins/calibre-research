@@ -54,7 +54,8 @@
 - **Recommendation** ([§9](#9-recommendation)).
   - **Architecture:** a long-lived **subprocess plugin host** (relocatable CPython 3.14, calibre's own Python packages, compiled extensions, and their dependencies), talking typed messages with calibre-files.
   - **Timing:** every plugin call runs in a **prepare step before the listener opens**, so no plugin code sits inside KOReader's 1 s handshake window (doc 01).
-  - **First tier:** FileType (`run`) and MetadataWriter, headless with no Qt; MetadataReader and Source after that.
+  - **First tier:** FileType (`run`) and MetadataWriter, headless with no Qt, to prove the host. It serves only 0.8% of top-50 downloads.
+  - **Then:** MetadataReader and Source (5.7%). Conversion holds most of the measured demand (20.0%) (§9, Q-C).
   - **Blocker:** nothing yet says where Windows and macOS builds of calibre's compiled extensions would come from ([§10](#10-open-questions-for-june), Q-A).
 
 ## 1. Plugin types and hooks
@@ -126,15 +127,17 @@ Every plugin derives from `Plugin` ([`customize/__init__.py` L41][c-plugin]). Wh
 - **KFX Input is the only top-50 plugin with a `FileTypePlugin` class, and its hook path needs Qt.**
 
 How "free of Qt at import time" was checked:
-1. A module-level import closure ran from each plugin's hook module, through the plugin's own modules and on into calibre's `src/` at v9.6.0.
-2. The result was intersected with `calibre.gui2*`, `qt.*`, and the 25 non-GUI calibre modules that import `qt.core` at module top level (§3.2).
-3. No chain reached them for any of the nine.
+1. **Plugin side.** A module-level import closure ran from each plugin's `__init__.py` through its own modules. Lazy imports inside the plugin were found by grep, and checked by hand where they import gui2 or Qt directly.
+2. **calibre side.** Every `calibre.*` and `polyglot.*` module that a plugin imports anywhere outside its settings-UI files, lazy imports included, was used as a seed. Each seed's module-level import closure was followed through calibre's `src/` at v9.6.0.
+3. **The test.** Did any chain reach `calibre.gui2*` or `qt.*`? That covers the 25 non-GUI calibre modules that import `qt.core` at top level (§3.2).
+4. **Result.** Only KFX Output reaches Qt, through `calibre.utils.img` → `qt.core`. Without that seed it is clean too.
+5. **Fixtures.** The two fixtures from §8 that are pinned on GitHub, metaguide and fugary's douban, are clean under the same check.
 
 **Lazy imports still need Qt on some hook paths:**
 - KFX Output's JXR-to-TIFF step imports `calibre.utils.img`.
 - calibre's KoboTouch driver imports `calibre.utils.img` inside its cover-upload code ([`kobo/driver.py` L1062][c-kobo-1062], [L2911][c-kobo-2911]). KoboTouchExtended subclasses that driver.
 
-calibre's own function-level imports were not followed in full (UNVERIFIED).
+calibre's own function-level imports were not followed (UNVERIFIED). The per-tier shares below are therefore upper bounds.
 
 ### 2.3 Other findings
 
@@ -259,6 +262,10 @@ For scale, a python-build-standalone 3.14.10 `install_only_stripped` download is
   2. refuses name clashes with built-in or system plugins;
   3. calls the plugin's `initialize()`;
   4. only then copies the zip to `plugin_dir/<name>.zip` and records it in the config.
+- **Importing `calibre.customize.ui` initialises every installed plugin.**
+  - The module calls `initialize_plugins()` at import ([L881][c-ui-init-call]).
+  - That loads each installed zip and calls its `initialize()` ([L841–L868][c-ui-init-loop]), skipping a hard-coded blacklist ([L832–L834][c-ui-blacklist]).
+  - **So a host that reuses calibre's dispatch runs the top-level code of every installed plugin each time it starts**, not only when that plugin's hook fires (Q-D).
 - **Where things live:**
   - `plugin_dir` is `config_dir/plugins` ([`config_base.py` L20][c-plugindir]), created with mode 0700 ([L123–L125][c-makeconfig]).
   - The list of installed, disabled and enabled plugins, and each plugin's customization string, live in `customize.py.json` ([`ui.py` L62–L70][c-ui-config], [`config_base.py` L405–L406][c-config-path]).
@@ -311,7 +318,7 @@ calibre shows the same question dialog from both GUI install paths, the Preferen
 - **GIL rules.** Only the thread holding the GIL may touch Python objects. Threads Python didn't create must register a thread state ([`init.rst` L946–L951, L1037–L1064][cpy-gil]).
 - **Signals.** Python signal handlers run only on the main thread, and "a long-running calculation implemented purely in C … may run uninterrupted for an arbitrary amount of time" ([`signal.rst` L36–L69][cpy-signal]).
 - **No safe kill.**
-  - `PyThreadState_SetAsyncExc` must be called from C ([`init.rst` L1666–L1675][cpy-asyncexc]). A Rust host could call it through `pyo3::ffi` (inference).
+  - `PyThreadState_SetAsyncExc` must be called from C ([`init.rst` L1666–L1675][cpy-asyncexc]). `pyo3::ffi` exposes it ([`pystate.rs` L62][pyo3-asyncexc]), so a Rust host could call it.
   - Like signals, it is checked between bytecodes (inference). It can interrupt pure-Python plugin code, but a plugin can catch it.
   - **A long C call (lxml, regex) or a blocked system call can't be stopped from outside.**
 - **`blocking::unblock`.**
@@ -424,6 +431,20 @@ Inference, a proposal:
 3. Source, with a UI to accept results.
 4. Conversion, and QtCore/QtGui for covers and JXR images, only if June wants them.
 
+**Tier (1) alone serves almost no popular plugin.**
+- It covers 0.8% of top-50 downloads, which is only KePub Metadata Writer.
+- The only top-50 plugin with a FileType class, KFX Input, needs Qt (§2.2).
+
+**Why it still comes first** (inference):
+- These are the hooks that sit directly on calibre-files' flow: a chosen file, and the copy about to be sent.
+- It is the smallest bundle that proves the host, the typed boundary, the bundling and the licensing end to end, using the pinned fixtures (§8).
+
+**Where the users are:**
+- Tier (2) is where the first real users would come from (5.7%).
+- Most of the measured demand is conversion, (3) at 20.0%. KFX Output alone is 11.4 points of it.
+
+So the order is a recommendation for building, not a claim about what users want. Q-C is June's.
+
 The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
 
 **Why not in-process:**
@@ -451,7 +472,7 @@ The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
   - at first load of a plugin from a path (D-13's CLI or menu route);
   - or both, with one-time acknowledgement stored in the app folder.
 
-  calibre's own CLI shows none (§4.3).
+  calibre's own CLI shows none (§4.3). If the host reuses calibre's dispatch, every installed plugin's top-level code runs at each host start, not only on install (§4.2). A disclaimer at install time therefore covers every later run.
 - **Q-E. Folder:** calibre-files' own per-user folder with a `calibre/` sub-tree (recommended), or reuse the user's existing calibre config directory? Reusing it shares plugins, but writes into calibre's state.
 - **Q-F. regex licence:** get a legal reading, or accept the risk as calibre and the major distributions do? Dropping regex breaks the metaguide fixture and every plugin that imports it.
 - **Q-G. Plugins' settings UIs:** the headless tier has no Qt.
@@ -464,7 +485,7 @@ The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
 1. Where Windows and macOS `calibre_extensions` builds would come from, and whether official calibre binaries load in a python-build-standalone interpreter (Q-A).
 2. Whether MinGW (nixpkgs) and MSVC Python builds can share C extensions.
 3. How a relocated python-build-standalone finds its stdlib when embedded.
-4. calibre-internal function-level imports on the nine "clean" hook paths (§2.2). The static check covered module level only.
+4. calibre-internal function-level imports on the nine "clean" hook paths (§2.2). The static check followed calibre at module level only, from seeds that included the plugins' own lazy imports.
 5. Runtime behaviour of any plugin. Nothing was run.
 6. When the download counts start, and how the two stats hosts relate.
 7. The regex licence (§3.3). The bzip2 and Tcl/Tk licences are not on the FSF list.
@@ -640,3 +661,7 @@ The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
 [pbs-downloads]: https://github.com/astral-sh/python-build-standalone/blob/48d61fcd7d85d7013b95576f62f779008c316a63/pythonbuild/downloads.json
 [blocking-max]: https://github.com/smol-rs/blocking/blob/e29a5e6979f56c7537b04ab17ca7bdceee66ef5f/src/lib.rs#L11-L17
 [asyncproc-thread]: https://github.com/smol-rs/async-process/blob/81112a911898d607d176d37b85f56a1da0061455/src/lib.rs#L7-L13
+[c-ui-init-call]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/customize/ui.py#L881
+[c-ui-init-loop]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/customize/ui.py#L841-L868
+[c-ui-blacklist]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/customize/ui.py#L832-L834
+[pyo3-asyncexc]: https://github.com/PyO3/pyo3/blob/f168538672f2c32e32f7c1b702a502ee92de1edf/pyo3-ffi/src/pystate.rs#L62
