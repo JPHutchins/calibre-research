@@ -20,13 +20,13 @@
   - **Linux:** technically possible: `xdg-mime default` writes the user's `mimeapps.list`. Doing it from an installer is a policy choice ([§4.1](#41-open-with)).
   - **Recommendation:** register as a candidate only, everywhere, and leave the default to the user.
 - **Declarative, per-user routes for the verb:**
-  - Windows: `HKCU\Software\Classes\SystemFileAssociations\.<ext>\shell\<verb>`. It appears under "Show more options" on Windows 11.
+  - Windows: `HKCU\Software\Classes\SystemFileAssociations\.<ext>\shell\<verb>`. That HKCU works there is inference ([§2.1](#21-the-verb)). It appears under "Show more options" on Windows 11.
   - macOS: none. Every Finder route needs code, or a workflow the user enables by hand ([§3.2](#32-the-verb)).
   - Linux: one file per file manager. That means Dolphin service menus and Nemo actions, plus a merge into Thunar's `uca.xml`. Nautilus has only its Scripts submenu ([§4.2](#42-the-verb-in-file-managers)).
 - **The firewall decides the first-run experience.** Discovery and the listener both need unsolicited inbound traffic.
   - **Windows** blocks it by default. A non-admin user who gets the prompt ends up with block rules whatever they click ([§2.7](#27-windows-defender-firewall)). An installer with admin rights can add an allow rule scoped to the Private profile and the local subnet.
   - **macOS:** the application firewall prompts when an app it hasn't allowed gets a connection. **Inference:** software signed by a certificate authority is allowed automatically and unsigned software gets the prompt. Whether the firewall is on by default is UNVERIFIED. Separately, from macOS 15, Local Network privacy covers receiving and answering the UDP broadcast, but not accepting TCP ([§3.3](#33-firewall-and-local-network-privacy)).
-  - **Linux:** Fedora Workstation allows inbound ports 1025–65535 by default. Ubuntu's ufw is disabled by default ([§4.4](#44-firewalls)).
+  - **Linux:** probably nothing is needed on default Ubuntu and Fedora, the only distros checked. Fedora Workstation's default zone allows inbound ports 1025–65535, and Ubuntu's ufw is disabled by default. Whether ufw is installed on Ubuntu Desktop, and whether firewalld is enabled on Fedora Workstation, is UNVERIFIED ([§4.4](#44-firewalls)).
 - **Packaging licenses (D-01)** ([§5](#5-packaging-and-licenses)). Two tools can embed code under a license the FSF list calls GPL-incompatible:
   - **WiX:** MS-RL code, from a Burn bundle, Util custom actions or the WixUI dialogs.
   - **NSIS:** CPL-1.0 code from its LZMA compressor, though NSIS grants a linking exception for that module. Its default zlib compressor is compatible.
@@ -162,7 +162,7 @@ From [Creating Shortcut Menu Handlers, "Employing the Verb Selection Model"][ms-
 - **A non-MSIX installer can do it** by registering an identity package. The external-location route works "without switching to full MSIX packaging or changing your existing installer" ([Grant package identity][ms-identity]).
   - **Registration:** per-user with `Add-AppxPackage -Path … -ExternalLocation …`, or machine-wide with `Add-AppxProvisionedPackage`.
   - **Certificate.** "the identity package must be signed with a certificate that is trusted on the target computer … a production certificate from an IT Department or a service like Azure Trusted Signing will be required …"
-  - **Minimum build:** 10.0.19041.
+  - **Minimum build.** The sample manifest's `MinVersion` is `10.0.19041.0`, "recommended for maximum reach across Windows 10 and Windows 11". The page also says "The AllowExternalContent feature used here was introduced in Windows build 10.0.19041.0", and to skip registration on older builds.
 - **Classic registry verbs** stay under "Show more options".
   - Learn says only "Use Show more options only to inspect legacy context-menu extensions" ([Add a File Explorer context menu command][ms-win11menu]).
   - The blog it links (blogs.windows.com, secondary) says "'Show more options' loads the Windows 10 context menu as-is" and "No commands have been removed entirely" ([Windows blog][ms-blog-win11]).
@@ -352,7 +352,7 @@ From [Windows Firewall rules][ms-fw-rules]:
 | **libdmg-hfsplus** (`.dmg`) | nothing | GPL-3.0 ([README][dmg-lic]) | GPLv3 | — | no | yes |
 | **rcodesign** | a signature and ticket: data (inference) | MPL-2.0 ([Cargo.toml][rcodesign-toml]) | "indirect compatibility … all later versions" | — | `rcodesign` ([pkg][nix-rcodesign]) | yes |
 | **dpkg-deb** | nothing: ar + tar ([deb(5)][deb5]) | GPL-2+ (nixpkgs meta only, secondary: [package.nix L151][nix-dpkg]) | usable under GPLv3 | — | `dpkg` | yes |
-| **rpmbuild** | nothing: lead, signature, header, payload ([format_v4][rpm-fmt]) | GPL-2.0-or-later ([COPYING][rpm-lic]) | usable under GPLv3 | — | `rpm` | yes |
+| **rpmbuild** | nothing: lead, signature, header, payload ([format_v4][rpm-fmt]) | "In SPDX terms, the entire code base is licensed GPL-2.0-or-later", with an LGPL alternative for `lib` and `rpmio` ([COPYING L14–L17][rpm-lic]) | usable under GPLv3 | — | `rpm` | yes |
 | **AppImage** type2-runtime | the runtime, prepended to every AppImage, statically linked with libfuse 3, squashfuse, zstd, zlib and mimalloc ([Makefile][ai-make]) and built against musl ([LICENSE][ai-lic]); libfuse 3.15.0 is patched before the build ([install-dependencies.sh L24–L28][ai-deps]) | runtime MIT ([LICENSE][ai-lic]); libfuse LGPL-2.1 ([LICENSE][fuse-lic]); squashfuse BSD-2 ([LICENSE][sqfuse-lic]); musl MIT; zstd BSD; mimalloc MIT | all compatible | yes, but LGPL-2.1 §6 applies to the static, patched libfuse: ship its source and the patch | runtime and `appimagetool`: no | yes |
 | **Flatpak** (flatpak-builder) | nothing; a bundle is "an ostree static delta" plus metadata, and the runtime only if exported with `--runtime` ([build-bundle][fp-bundle]) | LGPL-2.1 ([COPYING][fpb-lic]) | compatible | — | `flatpak-builder` ([pkg][nix-fpb]) | yes |
 
@@ -639,7 +639,7 @@ All documentation URLs were retrieved on 2026-11-28.
 [nix-rcodesign]: https://github.com/NixOS/nixpkgs/blob/56b5196a7e7a7c992ba022a8f88f91cc0c7d5254/pkgs/by-name/rc/rcodesign/package.nix#L74
 [deb5]: https://manpages.debian.org/unstable/dpkg-dev/deb.5.en.html
 [rpm-fmt]: https://github.com/rpm-software-management/rpm/blob/7c4768a92e349c03d65eabc8ebde97faa83a756c/docs/manual/format_v4.md
-[rpm-lic]: https://github.com/rpm-software-management/rpm/blob/7c4768a92e349c03d65eabc8ebde97faa83a756c/COPYING
+[rpm-lic]: https://github.com/rpm-software-management/rpm/blob/7c4768a92e349c03d65eabc8ebde97faa83a756c/COPYING#L14-L17
 [ai-make]: https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/src/runtime/Makefile
 [ai-lic]: https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/LICENSE
 [fuse-lic]: https://github.com/libfuse/libfuse/blob/6d08472ea47db895748d5ca7d3daf032c3fefcf8/LICENSE
