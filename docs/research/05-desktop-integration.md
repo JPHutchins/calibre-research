@@ -7,17 +7,19 @@
 
 **Status (2026-11-28):** research done, nothing built or run. Every documentation URL was retrieved on 2026-11-28. Claims marked **inference** are reasoning from the cited text, not statements in it. Claims marked **UNVERIFIED** have no primary source yet; [§7](#7-probes-this-slice-did-not-run) lists probes and [§8](#8-not-verified) lists every unverified item.
 
-**Sources outside the agreed set.** A few points rest on secondary Microsoft or Apple pages: blogs.windows.com, an Apple Developer Forums post, wiki.ubuntu.com, and Apple's retired Documentation Archive ("archive" below). Each is labelled where it's used.
+**Sources outside the agreed set.** A few points rest on secondary sources: blogs.windows.com, an Apple Developer Forums post, Apple's retired Documentation Archive, and nixpkgs package metadata for a few licences ("archive" below). Each is labelled where it's used.
 
 ## Summary
 
-- **File types.** KOReader advertises 21 extensions by default ([§1](#1-file-types)). Apart from epub, the e-book formats (fb2, mobi, azw, prc, pdb, djvu/djv, cbz), plus chm and xps, aren't system-declared on macOS. The rest (pdf, doc, docx, htm, html, xhtml, rtf, txt, md, zip) are generic types the user already opens with something else.
+- **File types.** KOReader advertises 21 extensions by default ([§1](#1-file-types)). The e-book formats are epub, fb2, mobi, azw, prc, pdb, djvu/djv and cbz. The rest (pdf, doc, docx, htm, html, xhtml, rtf, txt, md, zip, chm, xps) are generic types the user already opens with something else.
+  - On macOS, only epub, pdf, html, rtf, txt and zip are confirmed system-declared UTIs. doc is in the legacy table only, md has a Swift constant only from macOS 27.0, and the rest weren't found.
   - **Recommendation for June:** register the "send to reader" verb for all 21, but claim the "Open with" handler only for the e-book formats. Generic types get the verb only, and never a default-handler claim.
-- **No OS lets an app make itself the default handler.** On each one, the app can only become a candidate, and the user picks the default.
-  - Windows since Windows 8: "Only the user can do that" ([vista-managing-defaults][ms-defaults8]).
-  - macOS: the user chooses "Change All" in Get Info. `NSWorkspace` may ask for consent ([§3.1](#31-open-with)).
-  - Linux: the user's `mimeapps.list` decides ([§4.1](#41-open-with)).
-- **Each OS has one route for the verb that is declarative and per-user:**
+- **Becoming the default handler.**
+  - **Windows:** impossible since Windows 8. "Only the user can do that" ([vista-managing-defaults][ms-defaults8]).
+  - **macOS:** possible from macOS 12 through `NSWorkspace.setDefaultApplication`, which asks for consent "If a change requires user consent". When it does is UNVERIFIED ([§3.1](#31-open-with)).
+  - **Linux:** technically possible: `xdg-mime default` writes the user's `mimeapps.list`. Doing it from an installer is a policy choice ([§4.1](#41-open-with)).
+  - **Recommendation:** register as a candidate only, everywhere, and leave the default to the user.
+- **Declarative, per-user routes for the verb:**
   - Windows: `HKCU\Software\Classes\SystemFileAssociations\.<ext>\shell\<verb>`. It appears under "Show more options" on Windows 11.
   - macOS: none. Every Finder route needs code, or a workflow the user enables by hand ([§3.2](#32-the-verb)).
   - Linux: one file per file manager. That means Dolphin service menus and Nemo actions, plus a merge into Thunar's `uca.xml`. Nautilus has only its Scripts submenu ([§4.2](#42-the-verb-in-file-managers)).
@@ -25,9 +27,11 @@
   - **Windows** blocks it by default. A non-admin user who gets the prompt ends up with block rules whatever they click ([§2.7](#27-windows-defender-firewall)). An installer with admin rights can add an allow rule scoped to the Private profile and the local subnet.
   - **macOS:** the application firewall prompts for unsigned software. Separately, from macOS 15, Local Network privacy covers receiving and answering the UDP broadcast, but not accepting TCP ([§3.3](#33-firewall-and-local-network-privacy)).
   - **Linux:** Fedora Workstation allows inbound ports 1025–65535 by default. Ubuntu's ufw is disabled by default ([§4.4](#44-firewalls)).
-- **Packaging licenses (D-01).** Every candidate is fine except for some parts of two tools ([§5](#5-packaging-and-licenses)):
-  - **WiX:** MS-RL code goes into the installer if you use a Burn bundle, Util custom actions or the WixUI dialogs. The FSF list calls MS-RL incompatible with the GNU GPL.
-  - **NSIS:** the LZMA compressor puts CPL-1.0 code into the installer, which the FSF also calls incompatible. NSIS's default zlib compressor is compatible.
+- **Packaging licenses (D-01)** ([§5](#5-packaging-and-licenses)). Two tools can embed code under a license the FSF list calls GPL-incompatible:
+  - **WiX:** MS-RL code, from a Burn bundle, Util custom actions or the WixUI dialogs.
+  - **NSIS:** CPL-1.0 code from its LZMA compressor, though NSIS grants a linking exception for that module. Its default zlib compressor is compatible.
+  - **Our analysis:** both are separate executables, so the result is probably a permissible aggregate. Avoiding them removes the question.
+  - **Licenses not fetched or not on the FSF list:** Inno Setup, bzip2, the Windows SDK (makeappx), and Apple's pkgbuild.
   - **AppImage:** its runtime statically links a patched LGPL-2.1 libfuse. That is compatible, but it brings source-offer duties.
   - **Can nix build it?**
     - Yes: deb, rpm, Flatpak, NSIS, `wixl` MSIs, macOS flat packages (xar plus bomutils), and signing (rcodesign).
@@ -40,13 +44,13 @@
 | Verb | `SystemFileAssociations` per extension, in HKCU | NSServices in the `.app` (code), or a Quick Action the user enables | Dolphin service menu, Nemo action, Thunar uca, Nautilus script |
 | Windows 11 top-level menu or Finder's top level | needs `IExplorerCommand` DLL + signed sparse package | Quick Actions submenu | n/a |
 | "Open with" | `OpenWithProgids` + `Applications\<exe>` + `Capabilities` | `CFBundleDocumentTypes`, `LSHandlerRank=Alternate`, imported UTIs | `.desktop` `MimeType=` |
-| Several files | `%1` per process up to 15 items unless `MultiSelectModel=Player`; `DropTarget` has no limit | one pasteboard of file URLs (Services) | `%F`/`%U` in one process |
-| Firewall | default block; admin installer rule, Private + LocalSubnet | app firewall prompt unless CA-signed; Local Network consent for UDP | Fedora open ≥1025; Ubuntu ufw off |
+| Several files | static verb: shown for ≤15 items (Document) or ≤100 (Player); COM `DropTarget` + Player: no limit. Process per file: UNVERIFIED | one pasteboard of file URLs (Services) | `%F`/`%U` in one process |
+| Firewall | default block; admin installer rule, Private + LocalSubnet | app firewall prompt unless CA-signed (inference; default on/off UNVERIFIED); Local Network consent for UDP | Fedora open ≥1025; Ubuntu ufw off |
 | License-clean packager that nix builds | NSIS (zlib), `wixl` without WixUI | xar + bomutils `.pkg`; rcodesign | deb, rpm, Flatpak |
 
 ## 1. File types
 
-KOReader reports its formats in the `acceptedExtensions` field of its `GET_DEVICE_INFORMATION` reply ([wireless.lua L520][ko-wl-520]). The list comes from [`extensions.lua` L10–L32][ko-ext-10]:
+KOReader reports its formats in the `acceptedExtensions` field of its `OK` reply to `GET_INITIALIZATION_INFO` ([wireless.lua L496–L539][ko-wl-520]; see also doc 03, step 1). The list comes from [`extensions.lua` L10–L32][ko-ext-10]:
 
 > `"epub", "fb2", "mobi", "azw", "xps", "doc", "docx", "djv", "djvu", "pdf", "cbz", "htm", "html", "xhtml", "pdb", "prc", "rtf", "txt", "md", "chm", "zip"`
 
@@ -75,7 +79,7 @@ KOReader reports its formats in the `acceptedExtensions` field of its `GET_DEVIC
 | xhtml | generic | `application/xhtml+xml` ([L5795][smi-5795]) | not found | UNVERIFIED |
 | rtf | generic | `application/rtf` ([L451][smi-451]) | `public.rtf` (system) | UNVERIFIED |
 | txt | generic | `text/plain` ([L7986][smi-7986]) | `public.plain-text` (system) | UNVERIFIED |
-| md | generic | `text/markdown` ([L8600][smi-8600]) | `net.daringfireball.markdown`, system only from macOS 27.0 ([UTType.markdown][ut-md]) | UNVERIFIED |
+| md | generic | `text/markdown` ([L8600][smi-8600]) | `net.daringfireball.markdown`; the Swift constant exists from macOS 27.0 ([UTType.markdown][ut-md]). Whether older macOS declares the UTI is UNVERIFIED | UNVERIFIED |
 | zip | generic | `application/zip` ([L5813][smi-5813]) | `public.zip-archive` (system) | UNVERIFIED |
 
 - **Apple.** Apple says to import any type "the system doesn't declare", and not to redeclare one it does ([Defining file and data types][ut-define]).
@@ -151,13 +155,13 @@ From [Creating Shortcut Menu Handlers, "Employing the Verb Selection Model"][ms-
 
 ### 2.5 The Windows 11 top-level context menu
 
-- **What it takes.** "Windows 11 apps extend the modern File Explorer context menu by implementing IExplorerCommand and registering the command with app identity. This applies to packaged desktop apps and to unpackaged Win32 apps that use a sparse package" ([Add a File Explorer context menu command][ms-win11menu], updated 2026-07-17).
+- **What it takes.** "Windows 11 apps extend the modern File Explorer context menu by implementing IExplorerCommand and registering the command with app identity. This applies to packaged desktop apps and to unpackaged Win32 apps that use a sparse package" ([Add a File Explorer context menu command][ms-win11menu]).
   - **The parts:** a native DLL exposing `IExplorerCommand`, a `windows.comServer` extension, and a `windows.fileExplorerContextMenus` extension in the package manifest.
   - "The DLL architecture must match the File Explorer architecture that loads it."
   - Manifest element: [`desktop4:FileExplorerContextMenus`][ms-fecm].
 - **A non-MSIX installer can do it** by registering an identity package. The external-location route works "without switching to full MSIX packaging or changing your existing installer" ([Grant package identity][ms-identity]).
   - **Registration:** per-user with `Add-AppxPackage -Path … -ExternalLocation …`, or machine-wide with `Add-AppxProvisionedPackage`.
-  - **Certificate.** "the identity package must be signed with a certificate that is trusted on the target computer … a production certificate from an IT Department or a service like Azure Trusted Signing will be required."
+  - **Certificate.** "the identity package must be signed with a certificate that is trusted on the target computer … a production certificate from an IT Department or a service like Azure Trusted Signing will be required …"
   - **Minimum build:** 10.0.19041.
 - **Classic registry verbs** stay under "Show more options".
   - Learn says only "Use Show more options only to inspect legacy context-menu extensions" ([Add a File Explorer context menu command][ms-win11menu]).
@@ -170,7 +174,7 @@ No Microsoft Learn page documents the Send To folder, or how it passes several f
 
 ### 2.7 Windows Defender Firewall
 
-From [Windows Firewall rules][ms-fw-rules] (updated 2025-06-06):
+From [Windows Firewall rules][ms-fw-rules]:
 
 - **Inbound is blocked by default.** "Since there's a default block action in Windows Firewall, you must create inbound exception rules to allow the traffic. It's common for the app or the app installer itself to add this firewall rule."
 - **The prompt.**
@@ -229,7 +233,7 @@ From [Windows Firewall rules][ms-fw-rules] (updated 2025-06-06):
 | Route | What it needs | Several files | Notes |
 |---|---|---|---|
 | **Quick Action** (Automator or Shortcuts) | a workflow file; Shortcuts needs the user to turn it on under System Settings → Privacy & Security → Extensions → Finder ([Shortcuts][ap-shortcuts-qa]) | — | "available from Finder windows, the Services menu, or the Quick Actions menu" ([Automator][ap-automator-qa]) |
-| **NSServices** in the `.app`'s Info.plist | `NSSendFileTypes` (UTIs), `NSRequiredContext` (required, even if empty), `NSMessage` → an Objective-C method on a registered provider object; install in an Applications folder, then log out and back in, or call `NSUpdateDynamicServices` (archive, [Services properties][ap-services]) | one pasteboard of file URLs | **inference:** needs Objective-C bindings in Rust |
+| **NSServices** in the `.app`'s Info.plist | `NSSendFileTypes` (UTIs), `NSRequiredContext` (required, even if empty), `NSMessage` → an Objective-C method on a registered provider object; (archive, [Services properties][ap-services]); install in an Applications folder, then log out and back in, or call `NSUpdateDynamicServices` (archive, [Providing a service][ap-services-provide]) | one pasteboard of file URLs | **inference:** needs Objective-C bindings in Rust |
 | **Finder Sync extension** | an app extension | — | menus only "inside a monitored folder"; "not intended as a general tool for modifying the Finder's user interface" (archive, [Finder Sync][ap-findersync]) — **poor fit** |
 | **Share extension** | an app extension | — | Control-click → Share (archive, [Share][ap-share]) |
 
@@ -246,8 +250,8 @@ From [Windows Firewall rules][ms-fw-rules] (updated 2025-06-06):
   - **Inference:** ad-hoc and unsigned builds get the prompt; Developer ID builds don't.
   - Whether the firewall is on out of the box is UNVERIFIED.
 - **Local Network privacy, from macOS 15** ([TN3179][ap-tn3179]):
-  - "Listening for and accepting incoming TCP connections || no", so accepting TCP needs no consent.
-  - "Receiving an incoming UDP broadcast || yes" and "Sending a UDP unicast || yes", so answering discovery does.
+  - Its table marks "Listening for and accepting incoming TCP connections" as **no**, so accepting TCP needs no consent.
+  - It marks "Receiving an incoming UDP broadcast" and "Sending a UDP unicast" as **yes**, so answering discovery does.
   - It covers BSD sockets.
   - **Exemptions:** launchd daemons, root, and "Command-line tools run from Terminal or over SSH". A `.app` launched from Finder isn't exempt.
   - **Requirements:**
@@ -265,7 +269,7 @@ From [Windows Firewall rules][ms-fw-rules] (updated 2025-06-06):
   - The program costs "99 USD per membership year" ([What's included][ap-cost]).
 - **Notarizing from Linux works.**
   - The Notary REST API exists "where you need to avoid a macOS dependency" ([Notary API][ap-notaryapi]).
-  - `rcodesign` (MPL-2.0) signs, notarizes and staples `.app` bundles without Apple software ([apple-codesign Cargo.toml][rcodesign-toml]).
+  - `rcodesign` (MPL-2.0) ([Cargo.toml][rcodesign-toml]) does "Signing, notarizing, and stapling directory bundles (e.g. `.app` directories)", and "doesn't require any 3rd party or proprietary software" ([README L6–L16][rcodesign-readme]).
 
 ### 3.5 Building from Linux or on a darwin runner (D-05)
 
@@ -299,7 +303,7 @@ From [Windows Firewall rules][ms-fw-rules] (updated 2025-06-06):
 
 | File manager | File and location | Per-user | Declarative | Filter | Several files |
 |---|---|---|---|---|---|
-| **Dolphin** (KDE) | `~/.local/share/kio/servicemenus/*.desktop`, or `/usr/share/kio/servicemenus`; must be **executable** ([KDE docs L22–L35][kde-sm-22]) | yes | yes | `MimeType=` | `%U` ([L146][kde-sm-146]) |
+| **Dolphin** (KDE) | `~/.local/share/kio/servicemenus/*.desktop`, or `/usr/share/kio/servicemenus`; in the per-user location it must be **executable** ([KDE docs L22–L35][kde-sm-22]) | yes | yes | `MimeType=` | `%U` ([L146][kde-sm-146]) |
 | **Nemo** (Cinnamon) | `~/.local/share/nemo/actions/*.nemo_action` ([L597][nemo-597]), or `$XDG_DATA_DIRS/nemo/actions` | yes | yes | `Extensions=` or `Mimetypes=` ([sample L60–L66][nemo-sample-60]) | `%F`, `Selection=m` ([L19][nemo-sample-19], [L48][nemo-sample-48]) |
 | **Thunar** (Xfce) | one shared `Thunar/uca.xml` in the XDG config dir ([L253][thu-253]) | yes, but it's one file to merge into | yes (XML) | glob patterns + coarse categories, no MIME ([uca.xml.in][thu-uca]) | `%F` ([uca-README L16–L17][thu-readme]) |
 | **Nautilus** (GNOME) | `~/.local/share/nautilus/scripts/` ([L125][nau-125]); shown under a **Scripts** submenu, for every file ([GNOME help L73–L77][gud-73]) | yes | no (an executable) | none | argv, plus `NAUTILUS_SCRIPT_SELECTED_FILE_PATHS` ([L5108][nau-5108]) |
@@ -315,7 +319,7 @@ From [Windows Firewall rules][ms-fw-rules] (updated 2025-06-06):
   - **Inference:** binding TCP 9090 and receiving broadcasts then work as on the host. No doc states it.
 - **Files.** An exported `.desktop` file's `%f`/`%F` is rewritten to `--file-forwarding` ([flatpak-dir.c L8955–L8973][fp-dir-8955]). So "Open with" files reach the app through the document portal without a `--filesystem` grant ([flatpak-run docs L892–L897][fp-run-doc-892]).
 - **Exports.**
-  - A Flatpak exports `.desktop` files with `MimeType` ([conventions L183–L192][fpd-conv-183]).
+  - A Flatpak exports `.desktop` files ([conventions L183–L192][fpd-conv-183]), and `MimeType` is an allowed key in them ([flatpak-dir.c L324][fp-dir-324]).
   - The export allowlist is `share/applications`, `share/icons`, `share/dbus-1/services`, `share/gnome-shell/search-providers`, `share/krunner/dbusplugins`, `share/mime/packages`, `share/metainfo` and `bin` ([flatpak-dir.c L9304–L9311][fp-dir-9304]). Flatpak's own source notes that `kio/servicemenus` is not exported ([L404–L409][fp-dir-404]).
   - So **a Flatpak can be an "Open with" handler but can't install file-manager verbs.**
 
@@ -342,14 +346,14 @@ From [Windows Firewall rules][ms-fw-rules] (updated 2025-06-06):
 | **msitools `wixl`** | nothing, unless its WixUI copy is used, which is MS-RL ([data/ext/ui][wixl-ui]) | LGPL-2.1+ ([copyright][wixl-lic]) | LGPL-2.1: "compatible with GPLv2 and GPLv3" | — | `msitools` ([pkg][nix-msitools]) | yes |
 | **MSIX** (makeappx; msix-packaging) | only manifest, block map, signature ([MSIX overview][ms-msix]) | msix-packaging: MIT ([LICENSE][msix-lic]); Windows SDK license not fetched | Expat: compatible | — | no | msix-packaging builds on Linux; packing is off by default, needs `-DMSIX_PACK=on`; untested |
 | **Inno Setup** | Setup/SetupLdr stub, with Pascal Script, LZMA, zlib, bzip2, zstd, 7-Zip per [SBOM][inno-sbom]; Delphi RTL (license not in SBOM) | custom zlib-like with a notice-retention clause ([license.txt][inno-lic]) | **not listed** | yes | no | no (Wine untested) |
-| **NSIS** | per-compressor stub + plugins ([SConstruct][nsis-scons]) | zlib/libpng; bzip2 module: bzip2 license; LZMA module: CPL-1.0 ([COPYING][nsis-lic]) | zlib: "compatible with the GPL"; CPL-1.0: "incompatible with the GNU GPL"; bzip2: not listed | yes | `nsis`, but its stubs are prebuilt upstream binaries ([pkg L49–L51][nix-nsis]) | yes |
+| **NSIS** | per-compressor stub + plugins ([SConstruct][nsis-scons]) | zlib/libpng; bzip2 module: bzip2 license; LZMA module: CPL-1.0, with a linking exception ([COPYING][nsis-lic], [L141–L144][nsis-lzma-exc]) | zlib: "compatible with the GPL"; CPL-1.0: "incompatible with the GNU GPL"; bzip2: not listed | yes | `nsis`, but its stubs are prebuilt upstream binaries ([pkg L49–L51][nix-nsis]) | yes |
 | **pkgbuild / productbuild / hdiutil** | none known (UNVERIFIED) | Apple proprietary (not fetched) | n/a | — | no | no |
 | **xar + bomutils** (`.pkg`) | nothing: XAR archive + BOM | xar BSD-3 ([LICENSE][xar-lic]); bomutils GPL-2.0+ ([mkbom.cpp][bom-lic]) | both compatible | — | `xar`, `bomutils` | yes |
 | **libdmg-hfsplus** (`.dmg`) | nothing | GPL-3.0 ([README][dmg-lic]) | GPLv3 | — | no | yes |
 | **rcodesign** | a signature and ticket: data (inference) | MPL-2.0 ([Cargo.toml][rcodesign-toml]) | "indirect compatibility … all later versions" | — | `rcodesign` ([pkg][nix-rcodesign]) | yes |
-| **dpkg-deb** | nothing: ar + tar ([deb(5)][deb5]) | GPL-2+ (nixpkgs meta only, secondary) | usable under GPLv3 | — | `dpkg` | yes |
+| **dpkg-deb** | nothing: ar + tar ([deb(5)][deb5]) | GPL-2+ (nixpkgs meta only, secondary: [package.nix L151][nix-dpkg]) | usable under GPLv3 | — | `dpkg` | yes |
 | **rpmbuild** | nothing: lead, signature, header, payload ([format_v4][rpm-fmt]) | GPL-2.0-or-later ([COPYING][rpm-lic]) | usable under GPLv3 | — | `rpm` | yes |
-| **AppImage** type2-runtime | the runtime, prepended to every AppImage, statically linked with libfuse 3 (patched), squashfuse, musl, zstd, zlib, mimalloc ([Makefile][ai-make]) | runtime MIT ([LICENSE][ai-lic]); libfuse LGPL-2.1 ([LICENSE][fuse-lic]); squashfuse BSD-2 ([LICENSE][sqfuse-lic]); musl MIT; zstd BSD; mimalloc MIT | all compatible | yes, but LGPL-2.1 §6 applies to the static, patched libfuse: ship its source and the patch | runtime and `appimagetool`: no | yes |
+| **AppImage** type2-runtime | the runtime, prepended to every AppImage, statically linked with libfuse 3, squashfuse, zstd, zlib and mimalloc ([Makefile][ai-make]) and built against musl ([LICENSE][ai-lic]); libfuse 3.15.0 is patched before the build ([install-dependencies.sh L24–L28][ai-deps]) | runtime MIT ([LICENSE][ai-lic]); libfuse LGPL-2.1 ([LICENSE][fuse-lic]); squashfuse BSD-2 ([LICENSE][sqfuse-lic]); musl MIT; zstd BSD; mimalloc MIT | all compatible | yes, but LGPL-2.1 §6 applies to the static, patched libfuse: ship its source and the patch | runtime and `appimagetool`: no | yes |
 | **Flatpak** (flatpak-builder) | nothing; a bundle is "an ostree static delta" plus metadata, and the runtime only if exported with `--runtime` ([build-bundle][fp-bundle]) | LGPL-2.1 ([COPYING][fpb-lic]) | compatible | — | `flatpak-builder` ([pkg][nix-fpb]) | yes |
 
 **Notes**
@@ -400,7 +404,7 @@ The verb process lives from the click until KOReader connects and the transfer e
 2. Windows: the firewall prompt on first bind, as admin and as a standard user. Record the dialog text and the profile of each rule it creates.
 3. Windows: `assoc .<ext>` for the 21 extensions on a clean Windows 11 VM.
 4. macOS: Local Network consent for an ad-hoc-signed `.app` that answers a UDP broadcast, and whether the app firewall prompts.
-5. macOS: `lsregister -dump` on a clean Mac, to look for privately declared UTIs (docx, mobi, …).
+5. macOS: `lsregister -dump` on a clean Mac, to look for privately declared UTIs (docx, mobi, md before 27.0, …).
 6. Linux: a Flatpak with `--share=network` binding TCP 9090 and receiving a broadcast.
 
 ## 8. Not verified
@@ -450,7 +454,7 @@ All documentation URLs were retrieved on 2026-11-28.
 [ko-ext-10]: https://github.com/koreader/koreader/blob/afff28b107a7ea4ab5867b5e65dd054987ca1d99/plugins/calibre.koplugin/extensions.lua#L10-L32
 [ko-ext-34]: https://github.com/koreader/koreader/blob/afff28b107a7ea4ab5867b5e65dd054987ca1d99/plugins/calibre.koplugin/extensions.lua#L34-L40
 [ko-ext-49]: https://github.com/koreader/koreader/blob/afff28b107a7ea4ab5867b5e65dd054987ca1d99/plugins/calibre.koplugin/extensions.lua#L49-L62
-[ko-wl-520]: https://github.com/koreader/koreader/blob/afff28b107a7ea4ab5867b5e65dd054987ca1d99/plugins/calibre.koplugin/wireless.lua#L520
+[ko-wl-520]: https://github.com/koreader/koreader/blob/afff28b107a7ea4ab5867b5e65dd054987ca1d99/plugins/calibre.koplugin/wireless.lua#L496-L539
 
 [smi]: https://gitlab.freedesktop.org/xdg/shared-mime-info/-/blob/1471f0ceb5da3384b82af06a34dc73215406aebf/data/freedesktop.org.xml.in
 [smi-115]: https://gitlab.freedesktop.org/xdg/shared-mime-info/-/blob/1471f0ceb5da3384b82af06a34dc73215406aebf/data/freedesktop.org.xml.in#L115
@@ -617,6 +621,12 @@ All documentation URLs were retrieved on 2026-11-28.
 [xar-lic]: https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/LICENSE
 [bom-lic]: https://github.com/hogliux/bomutils/blob/c247002e2f49878bab32dd0fcf805810ae0992cb/src/mkbom.cpp
 [dmg-lic]: https://github.com/planetbeing/libdmg-hfsplus/blob/7ac55ec64c96f7800d9818ce64c79670e7f02b67/README.markdown
+[rcodesign-readme]: https://github.com/indygreg/apple-platform-rs/blob/0ebbd2ef3b96d5adccc30b1cad4deea38cd735c4/apple-codesign/README.md#L6-L16
+[ap-services-provide]: https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/providing.html
+[fp-dir-324]: https://github.com/flatpak/flatpak/blob/ee9f87b056381f36935c0a208549e8053f0a1fc8/common/flatpak-dir.c#L324
+[ai-deps]: https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/scripts/common/install-dependencies.sh#L24-L28
+[nsis-lzma-exc]: https://github.com/kichik/nsis/blob/a96303eae3115221471bb127fa916a13d8bf9ecd/COPYING#L141-L144
+[nix-dpkg]: https://github.com/NixOS/nixpkgs/blob/56b5196a7e7a7c992ba022a8f88f91cc0c7d5254/pkgs/by-name/dp/dpkg/package.nix#L151
 [rcodesign-toml]: https://github.com/indygreg/apple-platform-rs/blob/0ebbd2ef3b96d5adccc30b1cad4deea38cd735c4/apple-codesign/Cargo.toml#L7
 [nix-rcodesign]: https://github.com/NixOS/nixpkgs/blob/56b5196a7e7a7c992ba022a8f88f91cc0c7d5254/pkgs/by-name/rc/rcodesign/package.nix#L74
 [deb5]: https://manpages.debian.org/unstable/dpkg-dev/deb.5.en.html
