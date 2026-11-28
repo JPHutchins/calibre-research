@@ -25,7 +25,7 @@
   - Linux: one file per file manager. That means Dolphin service menus and Nemo actions, plus a merge into Thunar's `uca.xml`. Nautilus has only its Scripts submenu ([§4.2](#42-the-verb-in-file-managers)).
 - **The firewall decides the first-run experience.** Discovery and the listener both need unsolicited inbound traffic.
   - **Windows** blocks it by default. A non-admin user who gets the prompt ends up with block rules whatever they click ([§2.7](#27-windows-defender-firewall)). An installer with admin rights can add an allow rule scoped to the Private profile and the local subnet.
-  - **macOS:** the application firewall prompts for unsigned software. Separately, from macOS 15, Local Network privacy covers receiving and answering the UDP broadcast, but not accepting TCP ([§3.3](#33-firewall-and-local-network-privacy)).
+  - **macOS:** the application firewall prompts when an app it hasn't allowed gets a connection. **Inference:** software signed by a certificate authority is allowed automatically and unsigned software gets the prompt. Whether the firewall is on by default is UNVERIFIED. Separately, from macOS 15, Local Network privacy covers receiving and answering the UDP broadcast, but not accepting TCP ([§3.3](#33-firewall-and-local-network-privacy)).
   - **Linux:** Fedora Workstation allows inbound ports 1025–65535 by default. Ubuntu's ufw is disabled by default ([§4.4](#44-firewalls)).
 - **Packaging licenses (D-01)** ([§5](#5-packaging-and-licenses)). Two tools can embed code under a license the FSF list calls GPL-incompatible:
   - **WiX:** MS-RL code, from a Burn bundle, Util custom actions or the WixUI dialogs.
@@ -33,7 +33,7 @@
   - **Our analysis:** both are separate executables, so the result is probably a permissible aggregate. Avoiding them removes the question.
   - **Licenses not fetched or not on the FSF list:** Inno Setup, bzip2, the Windows SDK (makeappx), and Apple's pkgbuild.
   - **AppImage:** its runtime statically links a patched LGPL-2.1 libfuse. That is compatible, but it brings source-offer duties.
-  - **Can nix build it?**
+  - **Is the tool in nixpkgs?** (Building our artifacts with it is untried.)
     - Yes: deb, rpm, Flatpak, NSIS, `wixl` MSIs, macOS flat packages (xar plus bomutils), and signing (rcodesign).
     - No: WiX, Inno Setup, MSIX tooling, and `appimagetool`.
     - nixpkgs doesn't support cross-compiling from Linux to macOS.
@@ -46,7 +46,7 @@
 | "Open with" | `OpenWithProgids` + `Applications\<exe>` + `Capabilities` | `CFBundleDocumentTypes`, `LSHandlerRank=Alternate`, imported UTIs | `.desktop` `MimeType=` |
 | Several files | static verb: shown for ≤15 items (Document) or ≤100 (Player); COM `DropTarget` + Player: no limit. Process per file: UNVERIFIED | one pasteboard of file URLs (Services) | `%F`/`%U` in one process |
 | Firewall | default block; admin installer rule, Private + LocalSubnet | app firewall prompt unless CA-signed (inference; default on/off UNVERIFIED); Local Network consent for UDP | Fedora open ≥1025; Ubuntu ufw off |
-| License-clean packager that nix builds | NSIS (zlib), `wixl` without WixUI | xar + bomutils `.pkg`; rcodesign | deb, rpm, Flatpak |
+| License-clean packager in nixpkgs (building with it untried) | NSIS (zlib), `wixl` without WixUI | xar + bomutils `.pkg`; rcodesign | deb, rpm, Flatpak |
 
 ## 1. File types
 
@@ -86,7 +86,7 @@ KOReader reports its formats in the `acceptedExtensions` field of its `OK` reply
   - The "import" cells mean the type isn't in Apple's published UTType constants or the legacy table.
   - The legacy table warns that Apple's own apps may declare other UTIs privately. That needs a Mac to check (`lsregister -dump`).
 - **Windows.** No Microsoft page lists the extensions a clean Windows install associates. Every Windows cell is UNVERIFIED. The probe would be `assoc .<ext>` on a clean Windows 11 VM.
-  - Registering through `SystemFileAssociations\.<ext>` works whether or not a ProgID exists ([§2.1](#21-the-verb)).
+  - **Inference:** registering through `SystemFileAssociations\.<ext>` doesn't depend on our own ProgID ([§2.1](#21-the-verb)). Whether it works for an extension with no association at all is UNVERIFIED.
 - **Linux.** shared-mime-info knows every type except `.azw`.
   - With no matching glob, a file is content-sniffed, and falls back to `application/octet-stream` only if no magic matches ([spec L915–L919][smi-spec-915]).
   - `application/x-mobipocket-ebook` has magic `BOOKMOBI` at offset 60 ([L4301–L4302][smi-4301]). That a real `.azw` file sniffs as this type is UNVERIFIED.
@@ -187,7 +187,7 @@ From [Windows Firewall rules][ms-fw-rules]:
   - `netsh advfirewall firewall add rule … dir=in action=allow program="…" profile=private remoteip=LocalSubnet`, from an elevated prompt ([netsh advfirewall][ms-netsh]).
   - Or the COM API: "add the firewall rules during component installation by using the Windows Firewall public COM APIs … INetFwPolicy2 … INetFwRules::Add" ([Set up processes][ms-fw-com]; [INetFwRule][ms-inetfwrule]).
 - **UDP replies.** "If a computer sends a broadcast packet, a unicast response is allowed for three seconds" ([put_UnicastResponsesToMulticastBroadcastDisabled][ms-fw-unicast]).
-  - **Inference:** that exemption covers the reader, which sends the broadcast. calibre-files *receives* it on UDP 54982/48123/39001/44044/59678 and accepts TCP, so both need an inbound allow rule. calibre-files' replies are outbound, and outbound traffic is allowed by default ([Configure][ms-fw-configure]).
+  - **Inference:** that exemption covers the reader, which sends the broadcast. calibre-files *receives* it on UDP 54982/48123/39001/44044/59678 ([doc 03](03-wire-protocol.md), from KOReader wireless.lua L31 and calibre driver.py L249) and accepts TCP, so both need an inbound allow rule. calibre-files' replies are outbound, and outbound traffic is allowed by default ([Configure][ms-fw-configure]).
 - **UNVERIFIED:**
   - whether the prompt names the exe;
   - which profile a prompt-created rule covers;
@@ -316,7 +316,7 @@ From [Windows Firewall rules][ms-fw-rules]:
 
 - **Network.** `--share=network` gives "Access the network" ([sandbox permissions L85][fpd-85]).
   - In code, `--unshare-net` is passed to bwrap only without it ([flatpak-run.c L406–L410][fp-run-406]), so the app shares the host's network namespace.
-  - **Inference:** binding TCP 9090 and receiving broadcasts then work as on the host. No doc states it.
+  - **Inference:** binding a TCP listener and receiving broadcasts then work as on the host. No doc states it.
 - **Files.** An exported `.desktop` file's `%f`/`%F` is rewritten to `--file-forwarding` ([flatpak-dir.c L8955–L8973][fp-dir-8955]). So "Open with" files reach the app through the document portal without a `--filesystem` grant ([flatpak-run docs L892–L897][fp-run-doc-892]).
 - **Exports.**
   - A Flatpak exports `.desktop` files ([conventions L183–L192][fpd-conv-183]), and `MimeType` is an allowed key in them ([flatpak-dir.c L324][fp-dir-324]).
@@ -336,7 +336,7 @@ From [Windows Firewall rules][ms-fw-rules]:
 **How to read the table.**
 - **Embedded** means the tool's own code or data that ends up inside our artifact.
 - **The FSF column** quotes the FSF license list's verdict on that license ([FSF list][fsf]). "Not listed" means the FSF gives no opinion.
-- **GPL-3.0-only (D-01a).** The FSF entries quoted say "version 3" or "GPLv3", or "all later versions" for MPL-2.0. So each "compatible" verdict below also holds for GPL-3.0-only.
+- **GPL-3.0-only (D-01a), inference.** Some FSF entries name version 3 explicitly: Apache-2.0 ("version 3"), LGPL-2.1 ("GPLv3") and MPL-2.0 ("all later versions"). Others, such as zlib, Expat and BSD, just say "the GPL". We read each "compatible" verdict as holding for GPL-3.0-only too.
 - **Aggregate is our analysis, not the FSF's.** The FSF FAQ says "The GPL permits you to create and distribute an aggregate, even when the licenses of the other software are nonfree or GPL-incompatible", and "If the modules are included in the same executable file, they are definitely combined in one program" ([GPL FAQ][fsf-aggregate]). Every embedded stub below runs as its own executable, or inside `msiexec`, and never links with calibre-files.
 - **Tool output.** A tool's license reaches its output only if "substantial parts of the output are copied … from text in your program" ([GPL FAQ][fsf-output]). So pure archive formats carry nothing.
 
@@ -359,7 +359,7 @@ From [Windows Firewall rules][ms-fw-rules]:
 **Notes**
 - **WiX's OSMF EULA** first appears at v6.0.0. It is absent at v5.0.2 (checked on 2026-11-28 through the GitHub contents API). The EULA "applies only to the Binary Release and does not limit User's ability to … distribute the Software's source code or self-compiled binaries" ([OSMFEULA][wix-osmf]). WiX does not run on Linux; its maintainer wrote "Linux is not supported yet." ([wix#9256][wix-linux]).
 - **NSIS.** "ZLIB (the default) uses the deflate algorithm" ([compilerflags.but L52][nsis-zlib]). Keeping the default keeps CPL-1.0 code out of the installer.
-- **Signing on Windows.** `osslsigncode` (GPL-3+, in nixpkgs) "can sign and timestamp PE … MSI and APPX files" ([README][osslsigncode]). The certificate is the cost: Authenticode, the identity package in [§2.5](#25-the-windows-11-top-level-context-menu), and SmartScreen reputation. Certificate pricing was not researched.
+- **Signing on Windows.** `osslsigncode` (GPL-3+, in nixpkgs) "can sign and timestamp PE … MSI and APPX files" ([README][osslsigncode]). The certificate is the cost, for Authenticode and for the identity package in [§2.5](#25-the-windows-11-top-level-context-menu). Certificate pricing, and how SmartScreen treats unsigned or new installers, were not researched.
 - **Portable glibc for the Linux row (D-05, D-10)** was out of scope for this slice. `nix bundle` defaults to nix-bundle's arx self-extractor, which ships the whole Nix closure ([NixOS/bundlers flake.nix][nix-bundlers]). deb and rpm built by nix still need a glibc-portable binary. Not researched further.
 
 ### D-10 smoke rows (proposals)
@@ -380,7 +380,7 @@ Each artifact gets a row that installs it on its own OS outside nix, runs the re
 The verb process lives from the click until KOReader connects and the transfer ends, up to about a minute.
 
 - **Windows.** The choice is the subsystem ([§2.8](#28-console-gui-subsystem-and-notifications)):
-  - **Console exe:** a conhost or Terminal window shows the TUI or plain progress text. Closing it cancels. It matches the original README's plan.
+  - **Console exe:** a conhost or Terminal window shows the TUI or plain progress text. **Inference:** closing the window ends the process, which cancels the send. It matches the original README's plan.
   - **GUI-subsystem exe:** no window. Progress goes through a toast (App SDK `AppNotificationManager`, no identity needed) or a tray icon.
   - **Console exe with `consoleAllocationPolicy=detached`:** one binary for both. Needs Windows 11 24H2 or later.
 - **macOS.** Through Open With or Services, the `.app` is launched by Launch Services, so a TUI isn't possible without opening Terminal.
@@ -388,7 +388,9 @@ The verb process lives from the click until KOReader connects and the transfer e
   - **Notifications.** "The first time your app calls the method, the system prompts the person to authorize" ([requestAuthorization][ap-notif-auth]). That a bare command-line tool can't post them is supported only by forum posts that aren't Apple's: UNVERIFIED.
   - **Services timeout.** It defaults to 30 s, "when a response is required" (archive, [Services properties][ap-services]). **Inference:** a send-only service declares no return types, so the timeout doesn't apply. The provider can also return at once and keep sending.
   - **Progress during a Quick Action or Open With:** no Apple documentation found. UNVERIFIED.
-- **Linux.** Nautilus scripts, service menus, Nemo actions and Thunar actions run the command without a terminal.
+- **Linux.** Whether file-manager verbs open a terminal:
+  - **Nemo** runs the command without one unless `Terminal=true` (the default is false).
+  - **Dolphin, Thunar and Nautilus** document no terminal option. That they run the command without one is UNVERIFIED.
   - **A terminal on request.** Only Nemo documents a `Terminal=` option ([sample L113–L120][nemo-sample-113]). The Desktop Entry `Terminal` key means "Whether the program runs in a terminal window" ([L672][xs-de-672]).
   - **Progress through notifications.**
     - org.freedesktop.Notifications: `replaces_id` "allows clients to effectively modify the notification while it's active" ([L1012][xs-notif-1012]). `expire_timeout` 0 means "never expire" ([L1062–L1074][xs-notif-1062]).
@@ -405,9 +407,15 @@ The verb process lives from the click until KOReader connects and the transfer e
 3. Windows: `assoc .<ext>` for the 21 extensions on a clean Windows 11 VM.
 4. macOS: Local Network consent for an ad-hoc-signed `.app` that answers a UDP broadcast, and whether the app firewall prompts.
 5. macOS: `lsregister -dump` on a clean Mac, to look for privately declared UTIs (docx, mobi, md before 27.0, …).
-6. Linux: a Flatpak with `--share=network` binding TCP 9090 and receiving a broadcast.
+6. Linux: a Flatpak with `--share=network` binding a TCP listener and receiving a broadcast.
 
 ## 8. Not verified
+
+- **Not researched**, though the accepted plan included them:
+  - Authenticode and SmartScreen behaviour, and certificate prices.
+  - The WSL2 note from the README: inbound LAN traffic reaching a listener inside WSL2.
+  - The signing and notarization needs of each macOS verb route (Services, app extension, Quick Action), beyond the general Developer ID rule.
+- **Not re-checked by the author:** the msitools licence files on gitlab.gnome.org, which blocked automated fetches. The licence researcher read them.
 
 - **Windows**
   - What `%*`, `%L` and `%V` mean in a verb.
