@@ -27,8 +27,8 @@
 - **What real plugins import** ([§2](#2-what-real-plugins-import)). Counts are cumulative zip downloads from calibre's plugin server, not installs. Two plugins with legal concerns were excluded.
   - In the top 50, **46 import calibre's GUI or Qt somewhere** (95% of downloads).
   - **35 are GUI or editor plugins** by type (44% of downloads).
-  - **Only 9, worth 22% of downloads, are headless types whose hook path avoids Qt at import time.** KFX Output alone accounts for 11 of those points.
-  - **Far fewer fit the recommended tiers.** FileType + MetadataWriter serves only KePub Metadata Writer, **0.8%**. Adding MetadataReader and Source brings it to **5.7%**, and adding conversion to **20.0%** (§2.2).
+  - **Only 9, worth 22% of downloads, are headless types whose hook path avoids Qt at import time**[^qt]. KFX Output alone accounts for 11 of those points.
+  - **Far fewer fit the recommended tiers.** FileType + MetadataWriter serves only KePub Metadata Writer, **0.8%**. Adding MetadataReader and Source brings it to **5.7%**, and adding conversion to **20.0%**[^qt] (§2.2).
   - Many plugins subclass calibre's built-in plugins, so a host has to ship calibre's real `calibre.customize.builtins` (198 modules), not shims.
 - **What ships** ([§3](#3-shipping-calibres-python)).
   - **Python version.** calibre 9.x needs CPython **3.14**, and its compiled extensions use the full, version-specific 3.14 ABI.
@@ -94,7 +94,12 @@ Every plugin derives from `Plugin` ([`customize/__init__.py` L41][c-plugin]). Wh
 - **The counts** come from the server's `stats.html`.
   - calibre's mirror script builds them by counting `GET /<id>.zip` lines in the nginx logs ([`setup/plugins_mirror.py` L600–L629][c-mirror-stats]).
   - So they are **cumulative downloads, upgrades included, not installs**. When counting started is UNVERIFIED.
-  - A second stats page, on `plugins.calibre-ebook.com`, gives different numbers. How the two hosts relate is UNVERIFIED. The ranking uses the updater's host; ranking by the other gives the same headline figures to within 0.2 points.
+  - A second stats page, on `plugins.calibre-ebook.com`, gives different numbers. How the two hosts relate is UNVERIFIED. The ranking uses the updater's host.
+  - Ranking by the other host gives the same headline figures to within 0.2 points.
+  - The per-tier shares are materially the same on both hosts:
+    - updater's host: 0.82 / 5.72 / 19.99%, of 347,125 downloads;
+    - `plugins.calibre-ebook.com`: 0.81 / 5.58 / 19.65%, of 437,469 downloads.
+  - Both rankings use the same two exclusions.
 - **The top 32**, with authors, zip URLs and forum threads: [`../evidence/2026-11-28-plugin-top32.md`](../evidence/2026-11-28-plugin-top32.md). The first three are KFX Input (99,581), KFX Output (39,484) and Find Duplicates (9,540).
 - **Excluded, for legal concerns:** DeACSM and LCPL Input. They were not downloaded or researched.
 
@@ -108,7 +113,7 @@ Every plugin derives from `Plugin` ([`customize/__init__.py` L41][c-plugin]). Wh
 | import `calibre.gui2` or Qt anywhere in the zip | 46 | 95.0% |
 | GUI or Editor category (InterfaceAction / EditBookTool: Qt by nature) | 35 | 43.9% |
 | import `calibre.db` / `calibre.library` anywhere | 13 | 17.2% |
-| headless type, and the hook path is free of gui2/Qt at import time | **9** | **21.8%** |
+| headless type, and the hook path is free of gui2/Qt at import time[^qt] | **9** | **21.8%** |
 | headless type, but the hook path imports gui2/Qt (KFX Input, Goodreads, Barnes & Noble, Goodreads More Tags) | 4 | 32.6% |
 | Python-2-only (ANOBII, Read MP3 AudioBook metadata) | 2 | 1.7% |
 
@@ -120,7 +125,7 @@ Every plugin derives from `Plugin` ([`customize/__init__.py` L41][c-plugin]). Wh
 |---|---|---|
 | (1) FileType + MetadataWriter | KePub Metadata Writer (2,855) | 0.8% |
 | (2) + MetadataReader, Source | + KePub Metadata Reader (3,083), Kindle hi-res covers (6,385), Amazon.com Multiple Countries (5,129), Douban Books (2,404) | 5.7% |
-| (3) + conversion | + KFX Output (39,484), KePub Output (6,975), KePub Input (3,066) | 20.0% |
+| (3) + conversion | + KFX Output (39,484), KePub Output (6,975), KePub Input (3,066) | 20.0%[^qt] |
 | never | KoboTouchExtended (6,215): a device driver, which doesn't fit (§1) | – |
 
 - **KFX Output's metadata writer can't count toward tier (1) as it stands.** Its zip's loaded class is the `OutputFormatPlugin`. It registers its `MetadataWriterPlugin` through calibre's private `customize.ui._initialized_plugins`.
@@ -345,7 +350,7 @@ calibre shows the same question dialog from both GUI install paths, the Preferen
 - **Proposal** (Q-E):
   - Give calibre-files its own per-user root: `%APPDATA%\calibre-files`, `~/Library/Application Support/<bundle id>` and `$XDG_DATA_HOME/calibre-files`. Put installed plugin zips and plugin preferences in a `calibre/` subfolder.
   - Start the host with `CALIBRE_CONFIG_DIRECTORY` pointing there. Plugins' `JSONConfig('plugins/X')` files then land under calibre-files' folder, **never in the user's real calibre config**.
-  - The `directories` crate (MIT OR Apache-2.0) maps these per OS.
+  - The `directories` crate maps these per OS. It is MIT OR Apache-2.0: `Cargo.toml` L31 plus `LICENSE-MIT` and `LICENSE-APACHE` inside the published crate ([`directories-6.0.0.crate`][dirs-crate], SHA-256 `16f5094c…7fe7d`). The crate's recorded source commit, `7ff1b6d`, is not on GitHub.
 
 ## 7. Isolation
 
@@ -463,7 +468,7 @@ The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
 - **Q-C. Support tier:**
   - (1) FileType + MetadataWriter, about 430–510 MiB;
   - (2) + MetadataReader and Source;
-  - (3) + conversion, which in effect ships calibre's conversion engine;
+  - (3) + conversion, which in effect ships calibre's conversion engine. It is not fully Qt-free: KFX Output's JXR path needs Qt[^qt];
   - (4) + QtCore/QtGui for covers and JXR, about 910 MiB.
 
   The trade-off is install size against how many plugins work. As shares of the top 50's downloads: (1) 0.8%, (2) 5.7%, (3) 20.0%. For (4), which Qt-needing plugins would work wasn't measured (§2.2).
@@ -665,3 +670,9 @@ The GUI, editor, store and library plugins (T3) don't map onto calibre-files.
 [c-ui-init-loop]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/customize/ui.py#L841-L868
 [c-ui-blacklist]: https://github.com/kovidgoyal/calibre/blob/d022762b4635598ce76cae248b68a27b091d3805/src/calibre/customize/ui.py#L832-L834
 [pyo3-asyncexc]: https://github.com/PyO3/pyo3/blob/f168538672f2c32e32f7c1b702a502ee92de1edf/pyo3-ffi/src/pystate.rs#L62
+[dirs-crate]: https://static.crates.io/crates/directories/directories-6.0.0.crate
+
+[^qt]: **"Qt-free" here means module-level imports only.**
+    - calibre's `src/` was followed at module level, seeded with every `calibre.*` import the plugin makes, including its lazy ones. calibre's own function-level imports were not followed (§2.2).
+    - **KFX Output, 11.4 of tier 3's 20.0 points, reaches `qt.core` lazily**, through `calibre.utils.img` on its JXR-to-TIFF path. So tier 3 is not Qt-free for KFX Output's JXR images.
+    - calibre's KoboTouch cover upload also imports `calibre.utils.img` lazily (§2.2).
