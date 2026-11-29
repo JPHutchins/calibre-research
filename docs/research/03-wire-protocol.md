@@ -56,6 +56,8 @@ If the `calibre_version` sent in step 1 is at least 4.18.0, KOReader reports a r
 
 ## Not verified
 
+Settled by tests in [04-wire-verified.md](04-wire-verified.md#2-doc-03s-not-verified-list).
+
 - Whether skipping calibre's other post-handshake messages (`SET_LIBRARY_INFO`, `FREE_SPACE`, `GET_BOOK_COUNT`, and so on) leaves KOReader in a clean state.
 - Which of the kept metadata fields KOReader's calibre search actually needs.
 - The password challenge/response format.
